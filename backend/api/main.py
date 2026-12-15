@@ -13,8 +13,14 @@ from pydantic import BaseModel, Field
 from fastapi.middleware.cors import CORSMiddleware
 
 from backend.services.prediction_service import (
+    assess_image_quality,
     load_prediction_model,
     predict_image
+)
+
+from backend.services.plant_detector import (
+    load_plant_detector,
+    detect_plant_image
 )
 
 from backend.services.rag_service import (
@@ -37,6 +43,9 @@ async def lifespan(app: FastAPI):
 
     # Load classification model once
     load_prediction_model()
+
+    # Load CLIP plant detector once
+    load_plant_detector()
 
     # Load RAG resources once
     load_knowledge_base()
@@ -510,7 +519,25 @@ async def predict(file: UploadFile = File(...)):
 
     try:
 
-        # Step 1: Predict plant disease
+        # Step 1: Assess uploaded image quality
+        assess_image_quality(image_bytes)
+
+        # Step 2: Check whether the image contains a plant
+        plant_check = detect_plant_image(image_bytes)
+
+        if not plant_check["is_plant"]:
+            raise ValueError(
+                "Ảnh bạn tải lên không phải thực vật. "
+                "Vui lòng chọn ảnh cây, lá, rễ hoặc hoa."
+            )
+
+        print(
+            "CLIP detection:",
+            plant_check["label"],
+            plant_check["confidence"]
+        )
+
+        # Step 3: Predict plant disease using MobileNetV2
         prediction = predict_image(image_bytes)
 
         top_prediction = prediction["top_prediction"]
@@ -518,7 +545,7 @@ async def predict(file: UploadFile = File(...)):
         plant = top_prediction["plant"]
         disease = top_prediction["disease"]
 
-        # Step 2: Normalize disease name
+        # Step 4: Normalize disease name
         disease_aliases = {
             "Cedar apple rust": "Cedar-apple rust"
         }
@@ -528,13 +555,13 @@ async def predict(file: UploadFile = File(...)):
             disease
         )
 
-        # Step 3: Retrieve related knowledge
+        # Step 5: Retrieve related knowledge
         knowledge = get_disease_knowledge(
             plant,
             knowledge_disease
         )
 
-        # Step 4: Prepare knowledge response
+        # Step 6: Prepare knowledge response
         knowledge_response = {
             "available": len(knowledge) > 0,
             "plant": plant,
@@ -555,7 +582,7 @@ async def predict(file: UploadFile = File(...)):
             ]
         }
 
-        # Step 5: Return combined result
+        # Step 7: Return combined result
         return {
             "success": True,
             "message": "Prediction and knowledge retrieval completed.",

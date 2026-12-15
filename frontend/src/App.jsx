@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import "./App.css";
 
 const API_URL = "http://127.0.0.1:8000";
@@ -91,6 +91,7 @@ function App() {
   const [result, setResult] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [isDragging, setIsDragging] = useState(false);
   const [activeKnowledgeTab, setActiveKnowledgeTab] = useState("symptoms");
   const [chatInput, setChatInput] = useState("");
   const [chatMessages, setChatMessages] = useState([]);
@@ -177,21 +178,118 @@ function App() {
 
   useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
 
-  const handleFileChange = (event) => {
-    const selectedFile = event.target.files?.[0];
+  
+  const processSelectedFile = useCallback((selectedFile) => {
     if (!selectedFile) return;
-    if (!selectedFile.type.startsWith("image/")) {
-      setError("Vui lòng chọn một tệp hình ảnh hợp lệ."); event.target.value = ""; return;
+
+    const allowedTypes = [
+      "image/jpeg",
+      "image/png",
+      "image/webp"
+    ];
+
+    if (!allowedTypes.includes(selectedFile.type)) {
+      setError(
+        "Định dạng ảnh chưa được hỗ trợ. Vui lòng chọn ảnh JPG, PNG hoặc WEBP."
+      );
+      return;
     }
+
     if (selectedFile.size > 10 * 1024 * 1024) {
-      setError("Kích thước ảnh không được vượt quá 10 MB."); event.target.value = ""; return;
+      setError(
+        "Ảnh không được vượt quá 10 MB. Vui lòng chọn ảnh nhỏ hơn."
+      );
+      return;
     }
+
     setFile(selectedFile);
     setPreview(URL.createObjectURL(selectedFile));
     setResult(null);
     setActiveKnowledgeTab("symptoms");
     setError("");
+  }, []);
+
+  const handleFileChange = (event) => {
+    const selectedFile = event.target.files?.[0];
+
+    // Cho phép chọn lại cùng một ảnh
+    event.target.value = "";
+
+    processSelectedFile(selectedFile);
   };
+
+  // Paste image using Ctrl + V
+  useEffect(() => {
+    const handlePaste = (event) => {
+      // Không lấy clipboard khi người dùng đang nhập văn bản
+      const target = event.target;
+
+      if (
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        target?.isContentEditable
+      ) {
+        return;
+      }
+
+      const items = Array.from(
+        event.clipboardData?.items || []
+      );
+
+      const imageItem = items.find((item) =>
+        item.type.startsWith("image/")
+      );
+
+      if (!imageItem) return;
+
+      const pastedFile = imageItem.getAsFile();
+
+      if (pastedFile) {
+        event.preventDefault();
+        processSelectedFile(pastedFile);
+      }
+    };
+
+    window.addEventListener("paste", handlePaste);
+
+    return () => {
+      window.removeEventListener("paste", handlePaste);
+    };
+  }, [processSelectedFile]);
+
+  // Drag and drop image
+  const handleDragOver = (event) => {
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "copy";
+    setIsDragging(true);
+  };
+
+  const handleDragLeave = (event) => {
+    if (!event.currentTarget.contains(event.relatedTarget)) {
+      setIsDragging(false);
+    }
+  };
+
+  const handleDrop = (event) => {
+    event.preventDefault();
+    setIsDragging(false);
+
+    const droppedFiles = Array.from(
+      event.dataTransfer.files || []
+    );
+
+    const selectedFile = droppedFiles.find((item) =>
+      item.type.startsWith("image/")
+    );
+
+    if (!selectedFile) {
+      setError("Vui lòng kéo thả một tệp hình ảnh hợp lệ.");
+      return;
+    }
+
+    processSelectedFile(selectedFile);
+  };
+
 
   const handlePredict = async () => {
     if (!file) { setError("Vui lòng tải ảnh lá cây lên trước."); return; }
@@ -281,19 +379,95 @@ function App() {
 
           <section className={`workspace-grid ${hasResult || loading ? "has-result" : ""}`} id="diagnosis">
             <div className="left-col">
-              <section className="upload-card">
-                <input id="image-upload" type="file" accept="image/jpeg,image/png,image/webp" onChange={handleFileChange} hidden />
-                <label className={`upload-area ${preview ? "has-preview" : ""}`} htmlFor="image-upload">
-                  {preview ? <><img src={preview} alt="Ảnh lá cây được tải lên" /><span className="upload-hint">Nhấn để đổi ảnh</span></> : <><div className="upload-icon"><Icon name="upload" size={30} /></div><strong>Chọn ảnh lá cây để tải lên</strong><span>Nhấn vào khu vực này để tải ảnh từ thiết bị</span><small>JPG, PNG, WEBP · Tối đa 10 MB</small></>}
+              
+              <section
+                className="upload-card"
+                onDragOver={handleDragOver}
+                onDragLeave={handleDragLeave}
+                onDrop={handleDrop}
+              >
+                <input
+                  id="image-upload"
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={handleFileChange}
+                  hidden
+                />
+
+                <label
+                  className={`upload-area ${preview ? "has-preview" : ""} ${isDragging ? "drag-over" : ""}`}
+                  htmlFor="image-upload"
+                >
+                  {preview ? (
+                    <>
+                      <img src={preview} alt="Ảnh lá cây được tải lên" />
+                      <span className="upload-hint">
+                        Nhấn để đổi ảnh hoặc kéo thả ảnh khác
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <div className="upload-icon">
+                        <Icon name="upload" size={30} />
+                      </div>
+
+                      <strong>Chọn ảnh lá cây để tải lên</strong>
+
+                      <span>
+                        Nhấn để chọn ảnh, kéo thả ảnh vào đây hoặc nhấn Ctrl + V
+                      </span>
+
+                      <small>JPG, PNG, WEBP · Tối đa 10 MB</small>
+                    </>
+                  )}
                 </label>
-                {file && <p className="file-name"><span className="file-check"><Icon name="check" size={14} /></span>Tệp đã chọn: <strong>{file.name}</strong></p>}
+
+                {file && (
+                  <p className="file-name">
+                    <span className="file-check">
+                      <Icon name="check" size={14} />
+                    </span>
+                    Tệp đã chọn: <strong>{file.name || "Ảnh đã dán từ clipboard"}</strong>
+                  </p>
+                )}
+
                 {error && <div className="error-message">{error}</div>}
+
                 <div className="action-buttons">
-                  <label className="btn btn-green" htmlFor="image-upload"><Icon name="camera" size={18} /> Chọn ảnh</label>
-                  <button className="btn btn-blue" onClick={handlePredict} disabled={!file || loading} type="button">{loading ? <><span className="button-spinner" /> Đang phân tích...</> : <><Icon name="zap" size={18} /> Chẩn đoán bằng AI</>}</button>
-                  {file && <button className="btn btn-ghost" onClick={handleReset} type="button" disabled={loading}>Làm mới</button>}
+                  <label className="btn btn-green" htmlFor="image-upload">
+                    <Icon name="camera" size={18} /> Chọn ảnh
+                  </label>
+
+                  <button
+                    className="btn btn-blue"
+                    onClick={handlePredict}
+                    disabled={!file || loading}
+                    type="button"
+                  >
+                    {loading ? (
+                      <>
+                        <span className="button-spinner" /> Đang phân tích...
+                      </>
+                    ) : (
+                      <>
+                        <Icon name="zap" size={18} /> Chẩn đoán bằng AI
+                      </>
+                    )}
+                  </button>
+
+                  {file && (
+                    <button
+                      className="btn btn-ghost"
+                      onClick={handleReset}
+                      type="button"
+                      disabled={loading}
+                    >
+                      Làm mới
+                    </button>
+                  )}
                 </div>
               </section>
+
               {!hasResult && <section className="tips-card">
                 <h4><Icon name="lightbulb" size={18} /> Mẹo chụp ảnh để có kết quả tốt nhất</h4>
                 <ul><li>Chụp rõ một chiếc lá có dấu hiệu bệnh, đủ ánh sáng tự nhiên.</li><li>Giữ ảnh nét, lá chiếm phần lớn khung hình.</li><li>Tránh bóng đổ và nền quá rối.</li></ul>

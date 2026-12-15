@@ -122,8 +122,130 @@ def format_class_name(class_name):
     return plant, disease
 
 
+
+
 # ==========================================
-# 5. PREPROCESS IMAGE
+# 5. IMAGE QUALITY ASSESSMENT
+# ==========================================
+
+MIN_IMAGE_WIDTH = 128
+MIN_IMAGE_HEIGHT = 128
+
+# Lenient image quality thresholds
+DARK_PIXEL_THRESHOLD = 5
+BRIGHT_PIXEL_THRESHOLD = 250
+
+MAX_DARK_RATIO = 0.90
+MAX_BRIGHT_RATIO = 0.90
+
+MIN_SHARPNESS = 35
+
+
+def assess_image_quality(image_bytes):
+
+    try:
+        image = Image.open(
+            BytesIO(image_bytes)
+        ).convert("RGB")
+
+    except (UnidentifiedImageError, OSError, ValueError):
+        raise ValueError(
+            "Không thể đọc ảnh này. Bạn vui lòng chọn ảnh khác."
+        )
+
+    width, height = image.size
+
+    # Check image size
+    if width < MIN_IMAGE_WIDTH or height < MIN_IMAGE_HEIGHT:
+        raise ValueError(
+            "Ảnh có kích thước quá nhỏ. Bạn vui lòng chọn ảnh khác."
+        )
+
+    # Convert image to grayscale
+    grayscale = np.asarray(
+        image.convert("L"),
+        dtype=np.float32
+    )
+
+    # Check extreme darkness
+    dark_ratio = float(
+        np.mean(grayscale <= DARK_PIXEL_THRESHOLD)
+    )
+
+    if dark_ratio > MAX_DARK_RATIO:
+        raise ValueError(
+            "Ảnh hơi tối. Bạn vui lòng chụp lại ở nơi đủ ánh sáng."
+        )
+
+    # Check severe overexposure
+    bright_ratio = float(
+        np.mean(grayscale >= BRIGHT_PIXEL_THRESHOLD)
+    )
+
+    if bright_ratio > MAX_BRIGHT_RATIO:
+        raise ValueError(
+            "Ảnh bị chói sáng. Bạn vui lòng chụp lại."
+        )
+
+    # Check sharpness by image regions
+    height, width = grayscale.shape
+
+    tile_size = 4
+    sharpness_scores = []
+
+    for row in range(tile_size):
+        for col in range(tile_size):
+
+            y1 = row * height // tile_size
+            y2 = (row + 1) * height // tile_size
+
+            x1 = col * width // tile_size
+            x2 = (col + 1) * width // tile_size
+
+            tile = grayscale[y1:y2, x1:x2]
+
+            if tile.shape[0] < 3 or tile.shape[1] < 3:
+                continue
+
+            laplacian = (
+                -4 * tile[1:-1, 1:-1]
+                + tile[:-2, 1:-1]
+                + tile[2:, 1:-1]
+                + tile[1:-1, :-2]
+                + tile[1:-1, 2:]
+            )
+
+            sharpness_scores.append(
+                float(np.var(laplacian))
+            )
+
+    # Use the sharpest regions instead of the whole image
+    best_regions = sorted(
+        sharpness_scores,
+        reverse=True
+    )[:3]
+
+    sharpness = (
+        float(np.mean(best_regions))
+        if best_regions
+        else 0.0
+    )
+
+    if sharpness < MIN_SHARPNESS:
+        raise ValueError(
+            "Ảnh bị mờ. Bạn vui lòng chụp lại hoặc chọn ảnh rõ hơn."
+        )
+
+    return {
+        "width": width,
+        "height": height,
+        "brightness": round(float(np.mean(grayscale)), 2),
+        "sharpness": round(sharpness, 2)
+    }
+
+
+# ==========================================
+# 6. PREPROCESS IMAGE
 # ==========================================
 
 def preprocess_image(image_bytes):
@@ -137,7 +259,7 @@ def preprocess_image(image_bytes):
     except (UnidentifiedImageError, OSError, ValueError):
 
         raise ValueError(
-            "Invalid image file. Please upload a valid image."
+            "Không thể đọc ảnh này. Bạn vui lòng chọn ảnh khác."
         )
 
     original_width, original_height = image.size
@@ -164,8 +286,9 @@ def preprocess_image(image_bytes):
     return image_array, original_width, original_height
 
 
+
 # ==========================================
-# 6. PREDICT IMAGE
+# 7. PREDICT IMAGE
 # ==========================================
 
 def predict_image(image_bytes):

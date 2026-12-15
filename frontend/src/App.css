@@ -422,3 +422,10 @@ button.nav-item.is-open{background:#e2ead6;color:#2f5d46}
 .chat-resize-se:after{content:"";position:absolute;right:4px;bottom:4px;width:8px;height:8px;border-right:2px solid #9cc08f;border-bottom:2px solid #9cc08f;border-bottom-right-radius:3px;opacity:.8}
 .chat-resize-se:hover:after{opacity:1;border-color:#4f8a5b}
 @media(max-width:600px){.chat-resize{display:none}}
+
+/* Drag and drop image upload */
+.upload-area.drag-over {
+  border: 2px dashed #16a34a;
+  background: #f0fdf4;
+  transition: background 0.2s ease, border 0.2s ease;
+}

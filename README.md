@@ -245,3 +245,5 @@ The main application features have been implemented and tested, including:
 - React web interface.
 
 **Project Status: Core Features Completed**
+
+conda activate plantcare 
