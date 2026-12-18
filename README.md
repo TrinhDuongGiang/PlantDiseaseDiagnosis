@@ -102,7 +102,7 @@ PlantDiseaseDiagnosis/
 ### Step 1: Clone the Repository
 
 ```bash
-git clone https://github.com/ntdat08/PlantDiseaseDiagnosis.git
+git clone https://github.com/TrinhDuongGiang/PlantDiseaseDiagnosis.git
 cd PlantDiseaseDiagnosis
 ```
 
